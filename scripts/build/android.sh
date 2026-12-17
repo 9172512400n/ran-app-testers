@@ -11,7 +11,12 @@ FW=$2; [ "$FW" = auto ] && FW=$(bash "$ROOT/scripts/build/detect.sh")
 echo "Framework: $FW"
 q() { "$@" >>"$LOG" 2>&1; }
 fail() { echo "::error::Android build failed ($FW): see the encrypted build log"; exit 1; }
-npm_install() { [ -f package.json ] && { q npm ci || q npm install; }; return 0; }
+# pnpm workspaces (workspace:* deps) can't install with npm: use pnpm from the lockfile's folder.
+# Hoisted node_modules, because Expo before SDK 54 can't autolink pnpm's isolated layout.
+npm_install() {
+  local d=$PWD; while [ "$d" != / ] && [ ! -f "$d/pnpm-lock.yaml" ]; do d=$(dirname "$d"); done
+  if [ -f "$d/pnpm-lock.yaml" ]; then q corepack enable && (cd "$d" && q corepack pnpm install --frozen-lockfile --config.node-linker=hoisted) || fail; return 0; fi
+  [ -f package.json ] && { q npm ci || q npm install; }; return 0; }
 apk() { find "${1:-.}" -path "*build/outputs/apk/*$2*/*.apk" -not -name '*androidTest*' -not -name '*unaligned*' | head -1; }
 
 . "$ROOT/scripts/build/args.sh"; BUILD_ARGV=()
